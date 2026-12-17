@@ -85,6 +85,16 @@ func NewClientConn(c net.Conn, addr string, config *ClientConfig) (Conn, <-chan 
 
 	if err := conn.clientHandshake(addr, &fullConf); err != nil {
 		c.Close()
+		// A handshake that fails after the key exchange leaves nobody reading
+		// the transport. Drain it, so that readLoop is never stuck sending a
+		// packet the server queued and reaches the closed connection instead,
+		// which ends kexLoop too.
+		if t, ok := conn.transport.(*handshakeTransport); ok {
+			go func() {
+				for range t.incoming {
+				}
+			}()
+		}
 		return nil, nil, nil, fmt.Errorf("ssh: handshake failed: %w", err)
 	}
 	conn.mux = newMux(conn.transport)
